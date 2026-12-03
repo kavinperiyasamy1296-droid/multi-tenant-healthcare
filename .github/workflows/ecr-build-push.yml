@@ -1,3 +1,4 @@
+
 name: Build and Push Healthcare Images
 
 on:
@@ -16,6 +17,7 @@ permissions:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+
     strategy:
       matrix:
         include:
@@ -25,9 +27,34 @@ jobs:
           - app: backend
             ecr_repository: healthcare-poc-backend
             context: ./backend
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Debug GitHub OIDC claims
+        shell: bash
+        run: |
+          TOKEN=$(curl -sS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
+            | jq -r '.value')
+
+          export OIDC_TOKEN="$TOKEN"
+
+          python3 - <<'PY'
+          import os, json, base64
+
+          token = os.environ["OIDC_TOKEN"]
+          payload = token.split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+
+          print(json.dumps({
+              key: claims.get(key)
+              for key in ["iss", "aud", "sub", "repository", "ref", "environment"]
+          }, indent=2))
+          PY
 
       - name: Configure AWS credentials using GitHub OIDC
         uses: aws-actions/configure-aws-credentials@v4
